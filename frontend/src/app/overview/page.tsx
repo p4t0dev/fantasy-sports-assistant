@@ -12,6 +12,7 @@ import { ActivationOptions, STASH_LABEL } from "@/components/ActivationOptions";
 import { WeekFixes } from "@/components/WeekFixes";
 import { LineupSwap, PageHead, ScoreBar, Spinner } from "@/components/PageParts";
 import WaiverOverview, { waiverSummary } from "@/components/WaiverOverview";
+import { PlayoffBadge } from "@/components/Playoff";
 import { Section, SectionNav, useSections } from "@/components/Section";
 import {
   subscribeToSearch,
@@ -34,6 +35,8 @@ const SKIP_REASON: Record<string, string> = {
   best_ball: "Best Ball — Sleeper stellt selbst auf",
   not_in_season: "nicht in der laufenden Saison",
   no_roster: "kein Kader in dieser Liga",
+  eliminated: "ausgeschieden — Saison vorbei",
+  playoff_bye: "Freilos diese Woche",
 };
 
 function issueText(issue: LineupIssue): React.ReactNode {
@@ -112,6 +115,11 @@ function LeagueCard({
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h3 className="font-display font-bold text-xl leading-tight text-ink">{league.name}</h3>
+          {league.playoff && (
+            <div className="mt-1">
+              <PlayoffBadge playoff={league.playoff} />
+            </div>
+          )}
           <p className="text-sm text-muted">
             aktuell <span className="text-ink font-medium">{league.current_total}</span>
             {" → "}optimal <span className="text-ink font-medium">{league.total}</span>
@@ -352,7 +360,10 @@ function OverviewContent() {
                 >
                   ✓ {league.name}
                 </Link>
-                <span className="text-muted">{league.total}</span>
+                <span className="flex items-center gap-2">
+                  <PlayoffBadge playoff={league.playoff} />
+                  <span className="text-muted">{league.total}</span>
+                </span>
               </div>
               <div className="pl-4">
                 <MatchupLine stance={league.matchup} compact />
@@ -369,7 +380,9 @@ function OverviewContent() {
             <div key={league.league_id} className="flex justify-between gap-3 text-sm">
               <span className="text-ink-soft">{league.name}</span>
               <span className="text-muted">
-                {SKIP_REASON[league.skipped ?? ""] ?? league.skipped}
+                {league.playoff && league.skipped !== "best_ball"
+                  ? league.playoff.label
+                  : SKIP_REASON[league.skipped ?? ""] ?? league.skipped}
               </span>
             </div>
           ))}

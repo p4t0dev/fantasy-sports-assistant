@@ -7,6 +7,28 @@ export type League = {
   previous_league_id?: string | null;
   /** Set by the API: a past season, or a league that has finished. */
   archived?: boolean;
+  /** Set by the API once the league's playoffs have begun. */
+  playoff?: PlayoffStanding | null;
+};
+
+/** Where the user's roster stands in a league's playoffs (functions/playoffs.py). */
+export type PlayoffStanding = {
+  bracket: "winners" | "losers" | null;
+  /** A match is still to play, for the title, a place or in the toilet bowl. */
+  alive: boolean;
+  /** One of them is this week; alive and not playing is a bye. */
+  playing: boolean;
+  stakes: "title" | "place" | "toilet" | "consolation" | null;
+  round: number | null;
+  rounds: number | null;
+  round_name: string | null;
+  /** The weeks still to play if every match from here is won. */
+  weeks: number[];
+  next_week: number | null;
+  last_week: number | null;
+  final_place: number | null;
+  toilet_bowl: boolean;
+  label: string;
 };
 
 export type Draft = {
@@ -356,8 +378,9 @@ export type OverviewLeague = {
   name: string;
   teams: number;
   format: { best_ball: boolean; type: number | null };
-  skipped: "best_ball" | "not_in_season" | "no_roster" | null;
+  skipped: "best_ball" | "not_in_season" | "no_roster" | "eliminated" | "playoff_bye" | null;
   severity: number;
+  playoff?: PlayoffStanding | null;
   issues?: LineupIssue[];
   changes?: LineupChange[];
   forecast_notes?: ForecastNote[];
@@ -403,7 +426,8 @@ export type WaiverLeague = {
   name: string;
   profile: { key: string; label: string };
   schedule: { kind: "faab" | "priority"; day: string | null; daily: boolean; clear_days?: number | null };
-  skipped: "not_in_season" | "no_roster" | "error" | null;
+  skipped: "not_in_season" | "no_roster" | "error" | "eliminated" | null;
+  playoff?: PlayoffStanding | null;
   /** Why the plan is missing when Sleeper did not answer. */
   error?: string | null;
   moves: WaiverMove[];

@@ -108,6 +108,7 @@ def get_user_leagues(req: https_fn.Request) -> https_fn.Response:
         # lineup. Flagged rather than removed so the archive stays reachable.
         l["archived"] = (str(l.get("season")) != current
                          or l.get("status") == "complete")
+    api_core.playoff_badges(leagues, user.get("user_id"), sport)
     leagues.sort(key=lambda l: (l.get("archived", False),
                                 -int(l.get("season") or 0),
                                 l.get("name") or ""))

@@ -13,7 +13,9 @@ import type {
   LockCall,
   MatchupStance,
   ActivationOption,
+  PlayoffStanding,
 } from "@/lib/types";
+import { PlayoffBanner } from "@/components/Playoff";
 import { ActivationOptions, StashBadge } from "@/components/ActivationOptions";
 import {
   InjuryBadge,
@@ -33,6 +35,8 @@ import { Section, SectionNav, useSections } from "@/components/Section";
 
 type LineupData = {
   league: { name: string; teams: number };
+  /** Set once the league's playoffs have begun. */
+  playoff?: PlayoffStanding | null;
   /** The week being set, or null off-season (season projections then). */
   week: number | null;
   slots: LineupSlot[];
@@ -478,6 +482,8 @@ function LineupContent() {
           />
         }
       />
+
+      <PlayoffBanner playoff={data?.playoff} page="lineup" />
 
       <ScoreBar
         label="Punkte der Aufstellung"
