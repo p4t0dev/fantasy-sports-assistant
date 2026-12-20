@@ -4,6 +4,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { apiGet } from "@/lib/api";
 import type { League, Draft, Overview } from "@/lib/types";
+import { PlayoffBadge } from "@/components/Playoff";
 import {
   subscribeToSearch,
   getSearchSnapshot,
@@ -20,7 +21,7 @@ const SPORTS = [
 
 /** Sleeper's "in_season", "pre_draft". */
 function statusLabel(status: string): string {
-  return status.replace("_", " ");
+  return status === "post_season" ? "Playoffs" : status.replace("_", " ");
 }
 
 export default function Dashboard() {
@@ -275,6 +276,11 @@ export default function Dashboard() {
                       {league.total_rosters} Teams · {league.season} ·{" "}
                       <span className="capitalize">{statusLabel(league.status)}</span>
                     </p>
+                    {league.playoff && (
+                      <div className="mt-1.5">
+                        <PlayoffBadge playoff={league.playoff} />
+                      </div>
+                    )}
                     {(severityByLeague.get(league.league_id) ?? 0) >= 2 && (
                       <Link
                         href={`/overview?${linkParams({})}`}

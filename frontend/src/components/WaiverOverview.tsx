@@ -4,6 +4,7 @@ import Link from "next/link";
 import type { WaiverLeague, WaiverMove, WaiverMoveSide } from "@/lib/types";
 import { SwapCard, type SwapSide } from "@/components/PageParts";
 import { WeekFixes } from "@/components/WeekFixes";
+import { PlayoffBadge } from "@/components/Playoff";
 
 // The waiver half of the weekly overview: every league's move plan on one
 // page, so a Tuesday evening does not mean opening nine waiver boards.
@@ -12,6 +13,7 @@ const SKIP_TEXT: Record<string, string> = {
   no_roster: "kein Kader",
   not_in_season: "nicht in der Saison",
   error: "Sleeper nicht erreichbar — beim nächsten Lauf erneut",
+  eliminated: "ausgeschieden",
 };
 
 function side(label: string, s: WaiverMoveSide): SwapSide {
@@ -126,12 +128,16 @@ export default function WaiverOverview({
   return (
     <div className="space-y-4">
       <p className="text-sm text-muted">
-        {waiverSummary(leagues)} · Punkte = Prognose Ø pro Woche über die nächsten 5 Wochen
+        {waiverSummary(leagues)} · Punkte = Prognose Ø pro Woche über die nächsten 5 Wochen, in den
+        Playoffs nur über die Wochen, die du noch spielst
       </p>
 
       {upgrade.map((league) => (
         <div key={league.league_id} className="panel p-3 sm:p-4 space-y-3">
-          <h3 className="font-display font-bold text-xl leading-tight text-ink">{league.name}</h3>
+          <h3 className="font-display font-bold text-xl leading-tight text-ink flex flex-wrap items-center gap-2">
+            {league.name}
+            <PlayoffBadge playoff={league.playoff} />
+          </h3>
           <LeagueWaivers league={league} linkParams={linkParams} />
         </div>
       ))}
@@ -144,6 +150,7 @@ export default function WaiverOverview({
               <span className="text-muted hidden group-open:inline">▾ </span>
               {league.name}
             </span>
+            <PlayoffBadge playoff={league.playoff} />
             <span className="text-xs text-muted">
               {league.moves.length ? `${league.moves.length} Kadertiefe-Moves` : "nichts zu tun"}
               {league.faab?.left != null ? ` · ${league.faab.left} FAAB` : ""}

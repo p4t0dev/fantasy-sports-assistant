@@ -13,7 +13,9 @@ import type {
   LeagueInfo,
   WaiverMove,
   WaiverMoveSide,
+  PlayoffStanding,
 } from "@/lib/types";
+import { PlayoffBanner } from "@/components/Playoff";
 import {
   TrendBadge,
   SignalBadges,
@@ -94,7 +96,21 @@ type WaiverData = {
   horizon?: { weeks: number[]; weights?: number[] | null; pace_weeks?: number } | null;
   /** The waiver strategy for this league's format. */
   profile?: { key: "dynasty" | "keeper" | "redraft" | "chopped"; label: string } | null;
+  /** Set once the league's playoffs have begun. */
+  playoff?: PlayoffStanding | null;
 };
+
+/** The weeks the board's points count, first and last: in the playoffs a
+ *  bye week weighs 0 and is left out of the span. */
+function countedSpan(horizon: NonNullable<WaiverData["horizon"]>): string {
+  const weights = horizon.weights;
+  const weeks =
+    weights && weights.some((w) => w === 0)
+      ? horizon.weeks.filter((_, i) => (weights[i] ?? 1) > 0)
+      : horizon.weeks;
+  const shown = weeks.length ? weeks : horizon.weeks;
+  return shown.length > 1 ? `${shown[0]}–${shown[shown.length - 1]}` : `${shown[0]}`;
+}
 
 // The page's foldable sections, in page order. Folding is remembered per
 // browser, the same for every league: someone who never reads the drop list
@@ -391,6 +407,8 @@ function WaiversContent() {
         }
       />
 
+      <PlayoffBanner playoff={data?.playoff} page="waivers" />
+
       <ScoreBar label="Stand der Waiver" tiles={tiles} />
 
       {(data?.profile || data?.horizon?.weeks?.length) && (
@@ -405,7 +423,7 @@ function WaiversContent() {
           {data?.horizon?.weeks?.length ? (
             <p>
               Punkte auf dieser Seite: unsere Prognose, Ø pro Woche über W
-              {data.horizon.weeks[0]}–{data.horizon.weeks[data.horizon.weeks.length - 1]}{" "}
+              {countedSpan(data.horizon)}{" "}
               {sport === "nba"
                 ? "(Lock-In: ein Spiel pro Woche zählt, mehr Spiele sind mehr Chancen darauf)"
                 : "(Bye zählt 0)"}{" "}

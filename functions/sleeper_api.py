@@ -105,3 +105,15 @@ def get_matchups(league_id, week):
     """Who plays whom this week: one row per roster, paired by matchup_id."""
     url = f"{BASE_URL}/league/{league_id}/matchups/{week}"
     return _make_request(url)
+
+
+def get_winners_bracket(league_id):
+    """The playoff bracket: one row per match, `w`/`l` filled once it is played."""
+    url = f"{BASE_URL}/league/{league_id}/winners_bracket"
+    return _make_request(url)
+
+
+def get_losers_bracket(league_id):
+    """The consolation bracket (Sleeper's toilet bowl), same shape as the winners'."""
+    url = f"{BASE_URL}/league/{league_id}/losers_bracket"
+    return _make_request(url)

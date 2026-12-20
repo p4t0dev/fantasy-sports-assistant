@@ -14,6 +14,7 @@ import usage
 import forecast
 import gameday
 import nba
+import playoffs
 
 class EspnUnavailable(Exception):
     """ESPN did not answer - a gap to retry, not a verdict on the player."""
@@ -2526,6 +2527,87 @@ def _model_base(sport):
     return players, load_college_stats(), signals.build_signals(players, sport)
 
 
+def _my_roster(rosters, user_id):
+    return next((r for r in rosters or [] if r.get("owner_id") == user_id), None)
+
+
+def _playoff_week(sport):
+    """The week the brackets are read against: the app's own week where it
+    has one (the NBA's comes off the schedule), else Sleeper's."""
+    week = current_week(sport)
+    if week is not None:
+        return week
+    try:
+        return int((sleeper_api.get_state(sport) or {}).get("week"))
+    except (TypeError, ValueError):
+        return None
+
+
+def playoff_standing(league, my_roster, sport="nfl"):
+    """Where this roster stands in the league's playoffs, or None before them.
+
+    None also when Sleeper does not answer: a league whose brackets did not
+    load is treated as still running, never as one the user is out of.
+    """
+    if not league or not my_roster:
+        return None
+    week = _playoff_week(sport)
+    if not playoffs.in_playoffs(league, week):
+        return None
+    winners = sleeper_api.get_winners_bracket(league["league_id"])
+    losers = sleeper_api.get_losers_bracket(league["league_id"])
+    if winners is None and losers is None:
+        return None
+    return playoffs.standing(league, my_roster.get("roster_id"), winners or [], losers or [], week)
+
+
+def playoff_badges(leagues, user_id, sport="nfl"):
+    """Sets `playoff` on every listed league that is in its postseason.
+
+    For the dashboard, so a league the user is out of says so before anyone
+    opens it. Three Sleeper requests per league, run side by side: the
+    listing should not wait for eight leagues one after another.
+    """
+    from concurrent.futures import ThreadPoolExecutor
+    week = _playoff_week(sport)
+    todo = [l for l in leagues if not l.get("archived") and playoffs.in_playoffs(l, week)]
+
+    def one(league):
+        try:
+            mine = _my_roster(sleeper_api.get_rosters(league["league_id"]), user_id)
+            league["playoff"] = playoff_standing(league, mine, sport)
+        except Exception as e:  # noqa: BLE001 - a badge, never a failed listing
+            print(f"Playoff badge failed for {league.get('league_id')}: {e}")
+
+    if todo:
+        with ThreadPoolExecutor(max_workers=min(8, len(todo))) as pool:
+            list(pool.map(one, todo))
+    return leagues
+
+
+def league_window(weekly, league, stand=None):
+    """The forecast window as it counts in this league, and its week weights.
+
+    The shared window runs WEEK_HORIZON weeks from now for every league. A
+    league is over after its final playoff week, so the weeks behind it are
+    cut - a game after the final is worth nothing to anyone. In the
+    postseason only the weeks this roster still plays count: a bye week
+    weighs 0. Week 0 always stays first, since the forecast gives it the live
+    context (weather, Vegas, injuries, locks).
+    """
+    if not weekly:
+        return weekly, None
+    settings = (league or {}).get("settings") or {}
+    last = (stand or {}).get("last_week") if (stand or {}).get("alive") else None
+    last = last or playoffs.final_week(settings)
+    weeks = weekly["weeks"]
+    if last:
+        kept = [w for w in weeks if w <= last]
+        if kept and len(kept) < len(weeks):
+            weekly = {**weekly, "weeks": kept}
+    return weekly, playoffs.horizon(weekly["weeks"], stand)
+
+
 def _model_inputs(sport, scoring_settings, base=None):
     """Everything the scoring model reads, loaded once per request.
 
@@ -2643,11 +2725,12 @@ def recent_role(entry, levels):
 
 
 def analyze_waivers_api(username, league_id, sport="nfl", user=None, league_info=None,
-                        inputs=None):
+                        inputs=None, rosters=None, stand=None):
     """Waiver board, needs and move plan for one league.
 
-    `user`, `league_info` and `inputs` let the cross-league overview pass in
-    what it has already loaded instead of fetching it once per league.
+    `user`, `league_info`, `inputs`, `rosters` and `stand` (the playoff
+    standing) let the cross-league overview pass in what it has already
+    loaded instead of fetching it once per league.
     """
     user = user or sleeper_api.get_user(username)
     if not user:
@@ -2664,10 +2747,10 @@ def analyze_waivers_api(username, league_id, sport="nfl", user=None, league_info
     waiver_budget = (league_settings.get("waiver_budget")
                      if league_settings.get("waiver_type") == 2 else None)
 
-    rosters = sleeper_api.get_rosters(league_id)
+    rosters = rosters or sleeper_api.get_rosters(league_id)
     if not rosters:
         return {"error": "Keine Roster für diese Liga gefunden."}
-    my_roster = next((r for r in rosters if r.get("owner_id") == user_id), None)
+    my_roster = _my_roster(rosters, user_id)
     if not my_roster:
         return {"error": "Roster not found"}
     my_player_ids = my_roster.get("players") or []
@@ -2680,6 +2763,13 @@ def analyze_waivers_api(username, league_id, sport="nfl", user=None, league_info
 
     players, college_data, stats, signals_by_pid, projs, weekly = (
         inputs or _model_inputs(sport, scoring_settings))
+    # Playoffs: only the weeks still to play count, a bye week not at all.
+    if stand is None:
+        stand = playoff_standing(league_info, my_roster, sport)
+    weekly, playoff_weights = league_window(weekly, league_info, stand)
+    if playoff_weights:
+        profile = {**profile, "horizon_weights": playoff_weights}
+        hw = playoff_weights
 
     rostered_ids = {str(pid) for r in rosters for pid in (r.get("players") or [])}
 
@@ -2809,6 +2899,7 @@ def analyze_waivers_api(username, league_id, sport="nfl", user=None, league_info
                      "pace_weeks": weekly["pace_weeks"]} if weekly else None),
         # The waiver strategy for this format, so the page can say which.
         "profile": {"key": profile["key"], "label": profile["label"]},
+        "playoff": stand,
         "faab": {"budget": waiver_budget, "left": budget_left,
                  "waiver_type": league_settings.get("waiver_type")},
         "league_activity": activity,
@@ -3536,7 +3627,7 @@ def optimize_lineup_api(username, league_id, sport="nfl"):
     rosters = sleeper_api.get_rosters(league_id)
     if not rosters:
         return {"error": "Keine Roster für diese Liga gefunden."}
-    my_roster = next((r for r in rosters if r.get("owner_id") == user_id), None)
+    my_roster = _my_roster(rosters, user_id)
     if not my_roster:
         return {"error": "Roster not found"}
     if not my_roster.get("players"):
@@ -3546,7 +3637,25 @@ def optimize_lineup_api(username, league_id, sport="nfl"):
                               _model_inputs(sport, scoring_settings),
                               league=league_info, rosters=rosters)
     result["league"] = {"name": league_info.get("name"), "teams": num_teams}
+    # The page still shows the lineup when the roster is out or on a bye -
+    # the banner says it does not count this week.
+    result["playoff"] = playoff_standing(league_info, my_roster, sport)
     return result
+
+
+# A league whose lineups still count: the regular season and the playoffs.
+ACTIVE_STATUSES = ("in_season", "post_season")
+
+
+def _playoff_skip(stand):
+    """Why the overview passes over a league in the postseason, or None."""
+    if not stand:
+        return None
+    if not stand["alive"]:
+        return "eliminated"
+    if not stand["playing"]:
+        return "playoff_bye"
+    return None
 
 
 def _league_format(league):
@@ -3618,16 +3727,22 @@ def lineup_overview_api(username, sport="nfl"):
             "severity": 0,
         }
         out.append(entry)
-        if league.get("status") != "in_season":
+        if league.get("status") not in ACTIVE_STATUSES:
             entry["skipped"] = "not_in_season"
+            continue
+        rosters = sleeper_api.get_rosters(league["league_id"]) or []
+        my_roster = _my_roster(rosters, user_id)
+        if not my_roster or not my_roster.get("players"):
+            entry["skipped"] = "no_roster"
+            continue
+        # Only leagues the user is still playing in, for the title or in the
+        # toilet bowl; one that is out is done for the season.
+        entry["playoff"] = playoff_standing(league, my_roster, sport)
+        entry["skipped"] = _playoff_skip(entry["playoff"])
+        if entry["skipped"]:
             continue
         if entry["format"]["best_ball"]:
             entry["skipped"] = "best_ball"
-            continue
-        rosters = sleeper_api.get_rosters(league["league_id"]) or []
-        my_roster = next((r for r in rosters if r.get("owner_id") == user_id), None)
-        if not my_roster or not my_roster.get("players"):
-            entry["skipped"] = "no_roster"
             continue
 
         scoring = league.get("scoring_settings") or {}
@@ -3730,15 +3845,23 @@ def waiver_overview_api(username, sport="nfl"):
                  "schedule": _waiver_schedule(settings), "skipped": None,
                  "moves": [], "lineup_moves": 0}
         out.append(entry)
-        if league.get("status") != "in_season":
+        if league.get("status") not in ACTIVE_STATUSES:
             entry["skipped"] = "not_in_season"
+            continue
+        rosters = sleeper_api.get_rosters(league["league_id"]) or []
+        stand = playoff_standing(league, _my_roster(rosters, user["user_id"]), sport)
+        entry["playoff"] = stand
+        # A bye is no reason to skip waivers: the pickup is for next week.
+        if stand and not stand["alive"]:
+            entry["skipped"] = "eliminated"
             continue
         scoring = league.get("scoring_settings") or {}
         key = json.dumps(scoring, sort_keys=True)
         if key not in by_scoring:
             by_scoring[key] = _model_inputs(sport, scoring, base)
         result = analyze_waivers_api(username, league["league_id"], sport, user=user,
-                                     league_info=league, inputs=by_scoring[key])
+                                     league_info=league, inputs=by_scoring[key],
+                                     rosters=rosters or None, stand=stand)
         if "error" in result:
             # A roster that is really gone is not the same as one that did
             # not load; the page says which.
